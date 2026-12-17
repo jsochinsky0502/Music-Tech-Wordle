@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SlideWordle — Presentation & Classroom Word Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            slatebg: '#0f172a',
+            slatesurface: '#1e293b',
+            slateborder: '#334155',
+            tileempty: '#1e293b',
+            tileactive: '#475569',
+            correct: '#16a34a',
+            present: '#eab308',
+            absent: '#334155',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom animations for 3D tile flip, invalid row shake, and pop entry */
+    @keyframes popIn {
+      0% { transform: scale(0.86); }
+      55% { transform: scale(1.08); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes shakeRow {
+      0%, 100% { transform: translateX(0); }
+      15%, 55% { transform: translateX(-7px); }
+      35%, 75% { transform: translateX(7px); }
+      90% { transform: translateX(-3px); }
+    }
+
+    @keyframes bounceWin {
+      0%, 100% { transform: translateY(0); }
+      40% { transform: translateY(-12px); }
+      70% { transform: translateY(-5px); }
+    }
+
+    .animate-pop {
+      animation: popIn 130ms ease-out forwards;
+    }
+
+    .animate-shake {
+      animation: shakeRow 420ms ease-in-out;
+    }
+
+    .animate-bounce-tile {
+      animation: bounceWin 550ms ease-in-out forwards;
+    }
+
+    /* Smooth 3D card flip for revealed tiles */
+    .tile-inner {
+      transition: transform 0.52s cubic-bezier(0.4, 0.0, 0.2, 1), background-color 0.01s linear 0.26s, border-color 0.01s linear 0.26s;
+      transform-style: preserve-3d;
+    }
+
+    .tile-inner.is-flipped {
+      transform: rotateX(180deg);
+    }
+
+    .tile-front,
+    .tile-back {
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+
+    .tile-back {
+      transform: rotateX(180deg);
+    }
+
+    /* Subtle custom scrollbar for modal on small viewports */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #475569;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased selection:bg-emerald-500/30 selection:text-emerald-200 overflow-x-hidden">
+  <!-- Main 16:9 Slide-Friendly Container -->
+  <div id="app" class="min-h-screen w-full flex flex-col justify-between max-w-5xl mx-auto px-3 py-2 sm:px-6 sm:py-3 select-none">
+
+    <!-- Top Compact Header Bar -->
+    <header class="flex items-center justify-between gap-2 pb-2 border-b border-slate-800/90">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="flex items-center gap-0.5 shrink-0" aria-hidden="true">
+          <span class="w-3.5 h-3.5 rounded bg-emerald-600 inline-block"></span>
+          <span class="w-3.5 h-3.5 rounded bg-amber-500 inline-block"></span>
+          <span class="w-3.5 h-3.5 rounded bg-slate-700 inline-block"></span>
+        </div>
+        <div class="truncate">
+          <h1 class="text-base sm:text-xl font-extrabold tracking-tight text-white leading-none">
+            SLIDE<span class="text-emerald-400">WORDLE</span>
+          </h1>
+          <p class="hidden md:block text-[11px] text-slate-400 mt-0.5">
+            Classroom &amp; Presentation Edition • 6 Tries
+          </p>
+        </div>
+      </div>
+
+      <!-- Presenter / Game Action Controls -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <!-- Optional Reveal/Hide Target Word Badge for Presenters -->
+        <button
+          id="btnToggleHostPeek"
+          type="button"
+          title="Peek or hide the target word for presenters"
+          class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
+        >
+          <svg id="iconEyeOpen" class="w-3.5 h-3.5 text-emerald-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+          </svg>
+          <svg id="iconEyeClosed" class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+          </svg>
+          <span id="hostPeekLabel">Word: Hidden</span>
+        </button>
+
+        <!-- Hint Button -->
+        <button
+          id="btnHint"
+          type="button"
+          title="Reveal a helpful clue or letter"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 transition cursor-pointer"
+        >
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+          </svg>
+          <span>Hint</span>
+        </button>
+
+        <!-- Custom / Host Word Modal Button -->
+        <button
+          id="btnHostModal"
+          type="button"
+          title="Set a custom word, random word, or slide URL"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 transition cursor-pointer"
+        >
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+          </svg>
+          <span>Host Word</span>
+        </button>
+
+        <!-- New Word / Reset Round Button -->
+        <button
+          id="btnNewWord"
+          type="button"
+          title="Start a new round with a random word"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shadow-emerald-900/50 transition cursor-pointer"
+        >
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span class="hidden sm:inline">New Word</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Toast Notification Banner (Non-blocking feedback) -->
+    <div class="relative h-8 flex items-center justify-center my-1 pointer-events-none z-20">
+      <div
+        id="toastBox"
+        role="status"
+        aria-live="polite"
+        class="opacity-0 -translate-y-1 transition-all duration-200 px-4 py-1 rounded-full bg-white text-slate-950 font-bold text-xs sm:text-sm shadow-lg border border-slate-200 flex items-center gap-2"
+      >
+        <span id="toastText"></span>
+      </div>
+    </div>
+
+    <!-- Main Stage: Guess Grid + Compact Hint Strip -->
+    <main class="flex-1 flex flex-col items-center justify-center min-h-0 gap-2">
+      <!-- Hint Banner (Shown only when user requests a hint) -->
+      <div
+        id="hintBanner"
+        class="hidden max-w-md w-full px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-200 text-xs sm:text-sm flex items-center justify-between gap-2"
+      >
+        <span id="hintText" class="font-medium truncate"></span>
+        <button
+          id="btnDismissHint"
+          type="button"
+          class="text-amber-300 hover:text-white text-xs font-bold px-1.5 cursor-pointer"
+          aria-label="Close hint"
+        >
+          ✕
+        </button>
+      </div>
+
+      <!-- 6x5 Guess Grid -->
+      <div
+        id="board"
+        role="grid"
+        aria-label="Word guess grid"
+        class="grid grid-rows-6 gap-1.5 sm:gap-2 p-1 w-fit mx-auto"
+      >
+        <!-- Rows and tiles are generated by JavaScript -->
+      </div>
+
+      <!-- End-of-Round Quick Action Bar (Appears cleanly when round finishes) -->
+      <div id="roundEndBar" class="hidden flex items-center justify-center gap-2.5 pt-1">
+        <button
+          id="btnPlayAgain"
+          type="button"
+          class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow transition cursor-pointer"
+        >
+          Play Next Word
+        </button>
+        <button
+          id="btnOpenHostFromEnd"
+          type="button"
+          class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs sm:text-sm font-semibold transition cursor-pointer"
+        >
+          Set Custom Word
+        </button>
+      </div>
+    </main>
+
+    <!-- On-Screen QWERTY Keyboard -->
+    <section
+      id="keyboard"
+      aria-label="On-screen keyboard"
+      class="w-full max-w-2xl mx-auto pt-2 pb-1 flex flex-col gap-1.5 sm:gap-2 shrink-0"
+    >
+      <!-- Keyboard rows generated by JavaScript -->
+    </section>
+  </div>
+
+  <!-- Custom / Host Word Modal -->
+  <div
+    id="hostModal"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3 sm:p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="hostModalTitle"
+  >
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between px-4 py-3 sm:px-5 sm:py-3.5 border-b border-slate-800 bg-slate-900/90">
+        <div>
+          <h2 id="hostModalTitle" class="text-base sm:text-lg font-bold text-white">
+            Presenter &amp; Custom Word Setup
+          </h2>
+          <p class="text-xs text-slate-400">
+            Configure a 5-letter word or generate a Google Slide embed link
+          </p>
+        </div>
+        <button
+          id="btnCloseModal"
+          type="button"
+          class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+          aria-label="Close modal"
+        >
+          ✕
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-4 sm:p-5 space-y-4 overflow-y-auto text-sm">
+        <!-- Custom 5-Letter Word Input + Hide/Show Toggle -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="customWordInput" class="font-semibold text-slate-200 text-xs sm:text-sm">
+              Secret 5-Letter Word
+            </label>
+            <button
+              id="btnToggleMaskInput"
+              type="button"
+              class="text-xs font-semibold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer"
+            >
+              <span id="maskInputLabel">Hide Word (Audience Mode)</span>
+            </button>
+          </div>
+          <div class="flex gap-2">
+            <input
+              id="customWordInput"
+              type="password"
+              maxlength="5"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="e.g. SMART"
+              class="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-white font-bold tracking-[0.25em] uppercase text-base"
+            />
+            <button
+              id="btnRandomizeInModal"
+              type="button"
+              class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition cursor-pointer shrink-0"
+            >
+              Random Word
+            </button>
+          </div>
+          <p id="modalError" class="hidden text-xs text-rose-400 mt-1.5 font-medium"></p>
+        </div>
+
+        <!-- Optional Classroom Clue / Hint Override -->
+        <div>
+          <label for="customHintInput" class="block font-semibold text-slate-200 text-xs sm:text-sm mb-1.5">
+            Optional Classroom Clue (Shown when Hint is clicked)
+          </label>
+          <input
+            id="customHintInput"
+            type="text"
+            maxlength="80"
+            placeholder="Leave blank for automatic letter/category clue"
+            class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-slate-100 text-xs sm:text-sm"
+          />
+        </div>
+
+        <!-- Shareable Slide URL (?word=...) -->
+        <div class="p-3 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-indigo-300">
+              Shareable Slide Link (?word=...)
+            </span>
+            <button
+              id="btnCopyShareUrl"
+              type="button"
+              class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition cursor-pointer"
+            >
+              Copy Link
+            </button>
+          </div>
+          <input
+            id="shareUrlOutput"
+            type="text"
+            readonly
+            class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 text-xs font-mono select-all focus:outline-none"
+          />
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Tip: Host this file on any HTTPS web host, then in Google Slides go to <strong>Insert → Link</strong> or embed via an iframe/web block using the generated URL.
+          </p>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="flex items-center justify-end gap-2.5 px-4 py-3 sm:px-5 border-t border-slate-800 bg-slate-900">
+        <button
+          id="btnCancelModal"
+          type="button"
+          class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs sm:text-sm font-semibold transition cursor-pointer"
+        >
+          Cancel
+        </button>
+        <button
+          id="btnApplyCustomWord"
+          type="button"
+          class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow transition cursor-pointer"
+        >
+          Start Round with Word
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * SlideWordle — Self-contained Wordle game optimized for 16:9 slides & classrooms.
+     * Supports:
+     *  - URL query parameter ?word=ABCDE (and optional ?hint=...)
+     *  - Accurate duplicate-letter evaluation (two-pass algorithm)
+     *  - Animated 3D tile flips, row shake on invalid/short input, win bounce
+     *  - Physical keyboard + on-screen QWERTY keyboard
+     *  - Presenter Host Modal with hide/show word, random word selector, and shareable link
+     *  - Hint system & round reset
+     */
+    (function () {
+      'use strict';
+
+      const MAX_GUESSES = 6;
+      const WORD_LENGTH = 5;
+
+      // Curated classroom, science, math, literature & everyday 5-letter target words with helpful clues
+      const WORD_BANK = [
+        { word: 'SOLAR', hint: 'Related to energy or light from the Sun.' },
+        { word: 'PRISM', hint: 'A transparent shape that splits light into a spectrum.' },
+        { word: 'ORBIT', hint: 'The curved path of a planet or satellite around another body.' },
+        { word: 'GLOBE', hint: 'A spherical model of Earth.' },
+        { word: 'DELTA', hint: 'A landform at a river mouth—also a Greek letter.' },
+        { word: 'GRAPH', hint: 'A visual diagram showing relationships between data.' },
+        { word: 'LOGIC', hint: 'Reasoning conducted according to strict principles.' },
+        { word: 'THESIS', hint: 'A central claim or argument in an essay.' },
+        { word: 'METER', hint: 'A standard metric unit of length—or poetic rhythm.' },
+        { word: 'ATOMS', hint: 'Tiny building blocks of ordinary matter.' },
+        { word: 'QUART', hint: 'A unit of liquid volume equal to two pints.' },
+        { word: 'INDEX', hint: 'An alphabetical list at the back of a book or data lookup.' },
+        { word: 'RATIO', hint: 'A quantitative comparison of two numbers.' },
+        { word: 'CIVIC', hint: 'Relating to a city, citizenship, or community duties.' },
+        { word: 'FOSSIL', hint: 'Preserved trace or remains of ancient life.' },
+        { word: 'CRUST', hint: 'The outermost rocky layer of the Earth.' },
+        { word: 'MAGMA', hint: 'Molten rock beneath Earth’s surface.' },
+        { word: 'TIDES', hint: 'Regular rise and fall of sea levels.' },
+        { word: 'CLOUD', hint: 'Visible mass of condensed water vapor high in the sky.' },
+        { word: 'FROST', hint: 'Thin ice crystals formed when temperatures dip below freezing.' },
+        { word: 'MAPLE', hint: 'A tree known for lobed leaves and sweet syrup.' },
+        { word: 'CEDAR', hint: 'An aromatic evergreen timber tree.' },
+        { word: 'CORAL', hint: 'Marine invertebrate structure that forms vibrant reefs.' },
+        { word: 'WHALE', hint: 'The largest marine mammal.' },
+        { word: 'EAGLE', hint: 'A large bird of prey with powerful vision.' },
+        { word: 'SMART', hint: 'Quick-witted, clever, or well-suited for classrooms.' },
+        { word: 'FOCUS', hint: 'Concentrated attention or the point where rays converge.' },
+        { word: 'CRAFT', hint: 'Skill in making things by hand or writing skillfully.' },
+        { word: 'STORY', hint: 'A narrative of real or imagined events.' },
+        { word: 'POEMS', hint: 'Verse compositions often using rhythm or imagery.' },
+        { word: 'DRAMA', hint: 'Theatrical composition or intense dramatic tension.' },
+        { word: 'CHORD', hint: 'Three or more musical notes sounded together—or a line segment.' },
+        { word: 'TEMPO', hint: 'The speed or pace of a piece of music.' },
+        { word: 'SCALE', hint: 'A sequence of musical notes—or a ratio on a map.' },
+        { word: 'ANGLE', hint: 'Formed where two rays meet at a common vertex.' },
+        { word: 'PLANE', hint: 'A flat two-dimensional surface extending infinitely.' },
+        { word: 'PRIME', hint: 'A whole number greater than 1 with only two factors.' },
+        { word: 'EQUAL', hint: 'Having the exact same value or measure.' },
+        { word: 'BENCH', hint: 'Long seating—or a test/reference standard.' },
+        { word: 'SPARK', hint: 'A small fiery particle or sudden burst of inspiration.' }
+      ].filter(item => item.word.length === WORD_LENGTH);
+
+      const KEYBOARD_ROWS = [
+        ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+        ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'],
+        ['ENTER', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 'BACKSPACE']
+      ];
+
+      // Application State
+      const state = {
+        targetWord: 'SOLAR',
+        customHint: '',
+        guesses: [], // Array of completed guess strings
+        evaluations: [], // Array of per-row arrays: ['correct' | 'present' | 'absent']
+        currentGuess: '',
+        isGameOver: false,
+        isAnimating: false,
+        hostPeeking: false,
+        maskCustomInput: true,
+        hintStep: 0 // 0 = none shown, 1 = clue/starting letter, 2 = one unrevealed letter
+      };
+
+      // DOM References
+      const els = {
+        board: document.getElementById('board'),
+        keyboard: document.getElementById('keyboard'),
+        toastBox: document.getElementById('toastBox'),
+        toastText: document.getElementById('toastText'),
+        hintBanner: document.getElementById('hintBanner'),
+        hintText: document.getElementById('hintText'),
+        btnDismissHint: document.getElementById('btnDismissHint'),
+        roundEndBar: document.getElementById('roundEndBar'),
+        btnPlayAgain: document.getElementById('btnPlayAgain'),
+        btnOpenHostFromEnd: document.getElementById('btnOpenHostFromEnd'),
+        btnHint: document.getElementById('btnHint'),
+        btnHostModal: document.getElementById('btnHostModal'),
+        btnNewWord: document.getElementById('btnNewWord'),
+        btnToggleHostPeek: document.getElementById('btnToggleHostPeek'),
+        hostPeekLabel: document.getElementById('hostPeekLabel'),
+        iconEyeOpen: document.getElementById('iconEyeOpen'),
+        iconEyeClosed: document.getElementById('iconEyeClosed'),
+        hostModal: document.getElementById('hostModal'),
+        btnCloseModal: document.getElementById('btnCloseModal'),
+        btnCancelModal: document.getElementById('btnCancelModal'),
+        btnToggleMaskInput: document.getElementById('btnToggleMaskInput'),
+        maskInputLabel: document.getElementById('maskInputLabel'),
+        customWordInput: document.getElementById('customWordInput'),
+        customHintInput: document.getElementById('customHintInput'),
+        btnRandomizeInModal: document.getElementById('btnRandomizeInModal'),
+        btnApplyCustomWord: document.getElementById('btnApplyCustomWord'),
+        shareUrlOutput: document.getElementById('shareUrlOutput'),
+        btnCopyShareUrl: document.getElementById('btnCopyShareUrl'),
+        modalError: document.getElementById('modalError')
+      };
+
+      let toastTimer = null;
+      const keyButtons = new Map();
+
+      /**
+       * Displays a non-blocking toast message at the top of the stage.
+       */
+      function showToast(message, durationMs = 2100) {
+        if (toastTimer) {
+          clearTimeout(toastTimer);
+        }
+        els.toastText.textContent = message;
+        els.toastBox.classList.remove('opacity-0', '-translate-y-1');
+        els.toastBox.classList.add('opacity-100', 'translate-y-0');
+
+        toastTimer = setTimeout(() => {
+          els.toastBox.classList.remove('opacity-100', 'translate-y-0');
+          els.toastBox.classList.add('opacity-0', '-translate-y-1');
+        }, durationMs);
+      }
+
+      /**
+       * Sanitizes and validates a 5-letter alphabetic word.
+       */
+      function normalizeWord(raw) {
+        if (typeof raw !== 'string') return '';
+        const cleaned = raw.trim().toUpperCase().replace(/[^A-Z]/g, '');
+        return cleaned.length === WORD_LENGTH ? cleaned : '';
+      }
+
+      /**
+       * Picks a random word entry from WORD_BANK, optionally avoiding the current word.
+       */
+      function pickRandomEntry(excludeWord = '') {
+        const pool = WORD_BANK.filter(item => item.word !== excludeWord);
+        const list = pool.length > 0 ? pool : WORD_BANK;
+        const idx = Math.floor(Math.random() * list.length);
+        return list[idx];
+      }
+
+      /**
+       * Evaluates a 5-letter guess against targetWord using two-pass duplicate-safe logic.
+       * Pass 1: Mark exact matches ('correct') and decrement remaining target letter counts.
+       * Pass 2: Mark misplaced letters ('present') only if remaining count > 0, else 'absent'.
+       */
+      function evaluateGuess(guess, target) {
+        const result = new Array(WORD_LENGTH).fill('absent');
+        const remainingCounts = {};
+
+        for (let i = 0; i < WORD_LENGTH; i++) {
+          const tChar = target[i];
+          if (guess[i] === tChar) {
+            result[i] = 'correct';
+          } else {
+            remainingCounts[tChar] = (remainingCounts[tChar] || 0) + 1;
+          }
+        }
+
+        for (let i = 0; i < WORD_LENGTH; i++) {
+          if (result[i] !== 'correct') {
+            const gChar = guess[i];
+            if (remainingCounts[gChar] && remainingCounts[gChar] > 0) {
+              result[i] = 'present';
+              remainingCounts[gChar] -= 1;
+            }
+          }
+        }
+
+        return result;
+      }
+
+      /**
+       * Builds the 6x5 board DOM structure once and keeps references for fast updates.
+       */
+      function buildBoard() {
+        els.board.innerHTML = '';
+        for (let r = 0; r < MAX_GUESSES; r++) {
+          const rowEl = document.createElement('div');
+          rowEl.className = 'grid grid-cols-5 gap-1.5 sm:gap-2';
+          rowEl.setAttribute('role', 'row');
+          rowEl.dataset.row = String(r);
+
+          for (let c = 0; c < WORD_LENGTH; c++) {
+            const tileOuter = document.createElement('div');
+            tileOuter.className =
+              'w-12 h-12 sm:w-14 sm:h-14 md:w-[60px] md:h-[60px] perspective-[900px]';
+            tileOuter.setAttribute('role', 'gridcell');
+
+            const tileInner = document.createElement('div');
+            tileInner.className =
+              'tile-inner relative w-full h-full rounded-xl';
+            tileInner.dataset.row = String(r);
+            tileInner.dataset.col = String(c);
+
+            const front = document.createElement('div');
+            front.className =
+              'tile-front absolute inset-0 rounded-xl border-2 border-slate-700 bg-slate-900/90 flex items-center justify-center text-2xl sm:text-3xl font-extrabold text-white uppercase transition-colors duration-100';
+
+            const back = document.createElement('div');
+            back.className =
+              'tile-back absolute inset-0 rounded-xl border-2 border-slate-700 bg-slate-800 flex items-center justify-center text-2xl sm:text-3xl font-extrabold text-white uppercase shadow-inner';
+
+            tileInner.appendChild(front);
+            tileInner.appendChild(back);
+            tileOuter.appendChild(tileInner);
+            rowEl.appendChild(tileOuter);
+          }
+
+          els.board.appendChild(rowEl);
+        }
+      }
+
+      /**
+       * Builds the on-screen QWERTY keyboard.
+       */
+      function buildKeyboard() {
+        els.keyboard.innerHTML = '';
+        keyButtons.clear();
+
+        KEYBOARD_ROWS.forEach((rowKeys) => {
+          const rowDiv = document.createElement('div');
+          rowDiv.className = 'flex items-center justify-center gap-1 sm:gap-1.5 w-full';
+
+          rowKeys.forEach((key) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.key = key;
+
+            const isAction = key === 'ENTER' || key === 'BACKSPACE';
+            btn.className = isAction
+              ? 'px-2.5 sm:px-3.5 h-11 sm:h-12 rounded-xl bg-slate-700 hover:bg-slate-600 active:scale-95 text-white text-[11px] sm:text-xs font-extrabold tracking-wide transition flex items-center justify-center cursor-pointer shrink-0'
+              : 'flex-1 max-w-[46px] h-11 sm:h-12 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-white text-sm sm:text-base font-bold transition flex items-center justify-center cursor-pointer border border-slate-700/60';
+
+            if (key === 'BACKSPACE') {
+              btn.setAttribute('aria-label', 'Backspace');
+              btn.innerHTML =
+                '<svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 001.414.586H19a2 2 0 002-2V7a2 2 0 00-2-2h-8.172a2 2 0 00-1.414.586L3 12z" /></svg>';
+            } else {
+              btn.textContent = key;
+            }
+
+            btn.addEventListener('click', () => handleInput(key));
+            rowDiv.appendChild(btn);
+            keyButtons.set(key, btn);
+          });
+
+          els.keyboard.appendChild(rowDiv);
+        });
+      }
+
+      /**
+       * Returns Tailwind classes for evaluated tile states.
+       */
+      function getEvaluationStyle(status) {
+        switch (status) {
+          case 'correct':
+            return 'bg-emerald-600 border-emerald-500 text-white';
+          case 'present':
+            return 'bg-amber-500 border-amber-400 text-slate-950';
+          case 'absent':
+          default:
+            return 'bg-slate-700 border-slate-600 text-slate-200';
+        }
+      }
+
+      /**
+       * Returns Tailwind classes for keyboard key states (priority: correct > present > absent).
+       */
+      function getKeyStyle(status) {
+        switch (status) {
+          case 'correct':
+            return 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white';
+          case 'present':
+            return 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950';
+          case 'absent':
+            return 'bg-slate-900/90 hover:bg-slate-800 border-slate-800 text-slate-500';
+          default:
+            return 'bg-slate-800 hover:bg-slate-700 border-slate-700/60 text-white';
+        }
+      }
+
+      /**
+       * Updates the active row tiles with currentGuess letters and pop animations.
+       */
+      function renderActiveRow() {
+        const rowIndex = state.guesses.length;
+        if (rowIndex >= MAX_GUESSES || state.isGameOver) return;
+
+        for (let c = 0; c < WORD_LENGTH; c++) {
+          const tileInner = els.board.querySelector(`.tile-inner[data-row="${rowIndex}"][data-col="${c}"]`);
+          if (!tileInner) continue;
+          const front = tileInner.querySelector('.tile-front');
+          const letter = state.currentGuess[c] || '';
+          const prevLetter = front.textContent || '';
+
+          front.textContent = letter;
+          if (letter) {
+            front.classList.remove('border-slate-700', 'bg-slate-900/90');
+            front.classList.add('border-slate-400', 'bg-slate-800');
+            if (letter !== prevLetter) {
+              front.classList.remove('animate-pop');
+              void front.offsetWidth; // trigger reflow
+              front.classList.add('animate-pop');
+            }
+          } else {
+            front.classList.remove('border-slate-400', 'bg-slate-800', 'animate-pop');
+            front.classList.add('border-slate-700', 'bg-slate-900/90');
+          }
+        }
+      }
+
+      /**
+       * Refreshes the entire board and keyboard from state (used on reset or instant restore).
+       */
+      function syncFullVisualState() {
+        const keyPriority = { correct: 3, present: 2, absent: 1 };
+        const bestKeyStatus = {};
+
+        for (let r = 0; r < MAX_GUESSES; r++) {
+          const rowEl = els.board.querySelector(`[data-row="${r}"]`);
+          if (rowEl && rowEl.classList) {
+            rowEl.classList.remove('animate-shake');
+          }
+
+          const hasEvaluated = r < state.guesses.length;
+          const guessWord = hasEvaluated
+            ? state.guesses[r]
+            : r === state.guesses.length
+            ? state.currentGuess
+            : '';
+          const evalRow = hasEvaluated ? state.evaluations[r] : null;
+
+          for (let c = 0; c < WORD_LENGTH; c++) {
+            const tileInner = els.board.querySelector(`.tile-inner[data-row="${r}"][data-col="${c}"]`);
+            if (!tileInner) continue;
+            const front = tileInner.querySelector('.tile-front');
+            const back = tileInner.querySelector('.tile-back');
+            const ch = guessWord[c] || '';
+
+            tileInner.classList.remove('is-flipped', 'animate-bounce-tile');
+            front.textContent = '';
+            back.textContent = '';
+            front.className =
+              'tile-front absolute inset-0 rounded-xl border-2 border-slate-700 bg-slate-900/90 flex items-center justify-center text-2xl sm:text-3xl font-extrabold text-white uppercase transition-colors duration-100';
+            back.className =
+              'tile-back absolute inset-0 rounded-xl border-2 border-slate-700 bg-slate-800 flex items-center justify-center text-2xl sm:text-3xl font-extrabold text-white uppercase shadow-inner';
+
+            if (hasEvaluated && evalRow) {
+              back.textContent = ch;
+              back.className = `tile-back absolute inset-0 rounded-xl border-2 flex items-center justify-center text-2xl sm:text-3xl font-extrabold uppercase shadow-inner ${getEvaluationStyle(evalRow[c])}`;
+              tileInner.classList.add('is-flipped');
+
+              const prevBest = bestKeyStatus[ch];
+              if (!prevBest || keyPriority[evalRow[c]] > keyPriority[prevBest]) {
+                bestKeyStatus[ch] = evalRow[c];
+              }
+            } else if (ch) {
+              front.textContent = ch;
+              front.classList.remove('border-slate-700', 'bg-slate-900/90');
+              front.classList.add('border-slate-400', 'bg-slate-800');
+            }
+          }
+        }
+
+        // Reset and apply keyboard colors
+        keyButtons.forEach((btn, key) => {
+          if (key === 'ENTER' || key === 'BACKSPACE') return;
+          btn.className = `flex-1 max-w-[46px] h-11 sm:h-12 rounded-xl text-sm sm:text-base font-bold transition flex items-center justify-center cursor-pointer border ${getKeyStyle(bestKeyStatus[key])}`;
+        });
+
+        updateHostPeekLabel();
+      }
+
+      /**
+       * Updates the presenter peek button label in the header.
+       */
+      function updateHostPeekLabel() {
+        if (state.hostPeeking) {
+          els.hostPeekLabel.textContent = `Word: ${state.targetWord}`;
+          els.iconEyeOpen.classList.remove('hidden');
+          els.iconEyeClosed.classList.add('hidden');
+          els.btnToggleHostPeek.classList.add('border-emerald-500/50', 'text-emerald-200');
+        } else {
+          els.hostPeekLabel.textContent = 'Word: Hidden';
+          els.iconEyeOpen.classList.add('hidden');
+          els.iconEyeClosed.classList.remove('hidden');
+          els.btnToggleHostPeek.classList.remove('border-emerald-500/50', 'text-emerald-200');
+        }
+      }
+
+      /**
+       * Shakes the active row when an incomplete guess is submitted.
+       */
+      function shakeCurrentRow() {
+        const rowIndex = state.guesses.length;
+        const rows = els.board.children;
+        const rowContainer = rows[rowIndex];
+        if (!rowContainer) return;
+        rowContainer.classList.remove('animate-shake');
+        void rowContainer.offsetWidth;
+        rowContainer.classList.add('animate-shake');
+      }
+
+      /**
+       * Submits the current 5-letter guess, animates tile flips, and checks win/loss.
+       */
+      function submitGuess() {
+        if (state.isGameOver || state.isAnimating) return;
+
+        if (state.currentGuess.length < WORD_LENGTH) {
+          shakeCurrentRow();
+          showToast('Not enough letters');
+          return;
+        }
+
+        const guess = state.currentGuess;
+        const rowIndex = state.guesses.length;
+        const evaluation = evaluateGuess(guess, state.targetWord);
+
+        state.guesses.push(guess);
+        state.evaluations.push(evaluation);
+        state.currentGuess = '';
+        state.isAnimating = true;
+
+        const flipStepMs = 240;
+        const totalFlipMs = WORD_LENGTH * flipStepMs + 280;
+
+        for (let c = 0; c < WORD_LENGTH; c++) {
+          const tileInner = els.board.querySelector(`.tile-inner[data-row="${rowIndex}"][data-col="${c}"]`);
+          if (!tileInner) continue;
+          const back = tileInner.querySelector('.tile-back');
+          back.textContent = guess[c];
+          back.className = `tile-back absolute inset-0 rounded-xl border-2 flex items-center justify-center text-2xl sm:text-3xl font-extrabold uppercase shadow-inner ${getEvaluationStyle(evaluation[c])}`;
+
+          setTimeout(() => {
+            tileInner.classList.add('is-flipped');
+          }, c * flipStepMs);
+        }
+
+        // Update keyboard colors after tiles flip
+        setTimeout(() => {
+          const keyPriority = { correct: 3, present: 2, absent: 1 };
+          const currentBest = {};
+          state.evaluations.forEach((evRow, rIdx) => {
+            const gWord = state.guesses[rIdx];
+            for (let i = 0; i < WORD_LENGTH; i++) {
+              const ch = gWord[i];
+              const st = evRow[i];
+              if (!currentBest[ch] || keyPriority[st] > keyPriority[currentBest[ch]]) {
+                currentBest[ch] = st;
+              }
+            }
+          });
+
+          Object.entries(currentBest).forEach(([ch, st]) => {
+            const btn = keyButtons.get(ch);
+            if (btn) {
+              btn.className = `flex-1 max-w-[46px] h-11 sm:h-12 rounded-xl text-sm sm:text-base font-bold transition flex items-center justify-center cursor-pointer border ${getKeyStyle(st)}`;
+            }
+          });
+        }, WORD_LENGTH * flipStepMs);
+
+        // Finalize round outcome after flip animation completes
+        setTimeout(() => {
+          state.isAnimating = false;
+          const won = guess === state.targetWord;
+
+          if (won) {
+            state.isGameOver = true;
+            // Bounce tiles in the winning row
+            for (let c = 0; c < WORD_LENGTH; c++) {
+              const tileInner = els.board.querySelector(`.tile-inner[data-row="${rowIndex}"][data-col="${c}"]`);
+              if (tileInner) {
+                setTimeout(() => {
+                  tileInner.classList.add('animate-bounce-tile');
+                }, c * 75);
+              }
+            }
+            const praise = ['Genius!', 'Impressive!', 'Great job!', 'Well done!', 'Nice work!', 'Phew!'];
+            showToast(praise[rowIndex] || 'Great job!', 3200);
+            els.roundEndBar.classList.remove('hidden');
+          } else if (state.guesses.length >= MAX_GUESSES) {
+            state.isGameOver = true;
+            showToast(`Out of tries — Word: ${state.targetWord}`, 4500);
+            els.roundEndBar.classList.remove('hidden');
+          }
+        }, totalFlipMs);
+      }
+
+      /**
+       * Handles letter entry, Backspace, and Enter from either physical or on-screen keyboard.
+       */
+      function handleInput(key) {
+        // Ignore game keystrokes if modal is open
+        if (!els.hostModal.classList.contains('hidden')) return;
+        if (state.isGameOver || state.isAnimating) return;
+
+        if (key === 'ENTER') {
+          submitGuess();
+          return;
+        }
+
+        if (key === 'BACKSPACE' || key === 'DELETE') {
+          if (state.currentGuess.length > 0) {
+            state.currentGuess = state.currentGuess.slice(0, -1);
+            renderActiveRow();
+          }
+          return;
+        }
+
+        if (/^[A-Z]$/.test(key) && state.currentGuess.length < WORD_LENGTH) {
+          state.currentGuess += key;
+          renderActiveRow();
+        }
+      }
+
+      /**
+       * Provides progressive classroom/audience hints without spoiling immediately.
+       */
+      function revealHint() {
+        if (state.isGameOver) {
+          showToast(`Target word was ${state.targetWord}`);
+          return;
+        }
+
+        state.hintStep += 1;
+        els.hintBanner.classList.remove('hidden');
+
+        // Look up bank entry clue if available
+        const bankMatch = WORD_BANK.find(item => item.word === state.targetWord);
+        const baseClue =
+          state.customHint.trim() ||
+          (bankMatch ? bankMatch.hint : `Starts with the letter "${state.targetWord[0]}" and has 5 letters.`);
+
+        if (state.hintStep === 1) {
+          els.hintText.textContent = `Clue: ${baseClue}`;
+        } else {
+          // Find a position not yet guessed correctly in any row
+          const knownPositions = new Set();
+          state.evaluations.forEach((evRow, rIdx) => {
+            evRow.forEach((st, cIdx) => {
+              if (st === 'correct') knownPositions.add(cIdx);
+            });
+          });
+
+          const candidates = [];
+          for (let i = 0; i < WORD_LENGTH; i++) {
+            if (!knownPositions.has(i)) candidates.push(i);
+          }
+
+          if (candidates.length > 0) {
+            const pickIdx = candidates[Math.floor(Math.random() * candidates.length)];
+            const ordinal = ['1st', '2nd', '3rd', '4th', '5th'][pickIdx];
+            els.hintText.textContent = `${baseClue} • Letter ${ordinal} is "${state.targetWord[pickIdx]}".`;
+          } else {
+            els.hintText.textContent = `${baseClue} • You already have every spot!`;
+          }
+        }
+      }
+
+      /**
+       * Starts a fresh round with a given 5-letter word and optional custom hint.
+       */
+      function startNewRound(word, customHint = '', notifyLabel = '') {
+        const cleanWord = normalizeWord(word);
+        if (!cleanWord) return;
+
+        state.targetWord = cleanWord;
+        state.customHint = customHint || '';
+        state.guesses = [];
+        state.evaluations = [];
+        state.currentGuess = '';
+        state.isGameOver = false;
+        state.isAnimating = false;
+        state.hintStep = 0;
+
+        els.hintBanner.classList.add('hidden');
+        els.hintText.textContent = '';
+        els.roundEndBar.classList.add('hidden');
+
+        syncFullVisualState();
+        updateShareUrlPreview();
+
+        if (notifyLabel) {
+          showToast(notifyLabel);
+        }
+      }
+
+      /**
+       * Builds a shareable URL containing ?word=... (and ?hint=... if provided).
+       */
+      function buildShareUrl(word, hintText) {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('word', word);
+          if (hintText && hintText.trim()) {
+            url.searchParams.set('hint', hintText.trim());
+          } else {
+            url.searchParams.delete('hint');
+          }
+          return url.toString();
+        } catch (err) {
+          return `?word=${encodeURIComponent(word)}`;
+        }
+      }
+
+      /**
+       * Updates the read-only URL box inside the Host Modal based on current input values.
+       */
+      function updateShareUrlPreview() {
+        const candidate = normalizeWord(els.customWordInput.value) || state.targetWord;
+        els.shareUrlOutput.value = buildShareUrl(candidate, els.customHintInput.value);
+      }
+
+      /**
+       * Opens the Presenter / Custom Word modal.
+       */
+      function openHostModal() {
+        els.modalError.classList.add('hidden');
+        els.modalError.textContent = '';
+        els.customWordInput.value = state.targetWord;
+        els.customHintInput.value = state.customHint;
+        state.maskCustomInput = true;
+        els.customWordInput.type = 'password';
+        els.maskInputLabel.textContent = 'Show Word';
+        updateShareUrlPreview();
+
+        els.hostModal.classList.remove('hidden');
+        els.hostModal.classList.add('flex');
+        setTimeout(() => els.customWordInput.focus(), 40);
+      }
+
+      /**
+       * Closes the Presenter / Custom Word modal.
+       */
+      function closeHostModal() {
+        els.hostModal.classList.add('hidden');
+        els.hostModal.classList.remove('flex');
+      }
+
+      /**
+       * Copies text to clipboard using execCommand fallback (iframe-safe) + modern API.
+       */
+      function copyToClipboard(text) {
+        try {
+          const tempInput = document.createElement('input');
+          tempInput.value = text;
+          document.body.appendChild(tempInput);
+          tempInput.select();
+          document.execCommand('copy');
+          document.body.removeChild(tempInput);
+          showToast('Slide link copied!');
+        } catch (err) {
+          showToast('Select the link box to copy');
+        }
+      }
+
+      /**
+       * Attaches all UI and keyboard event listeners.
+       */
+      function bindEvents() {
+        // Physical keyboard support
+        window.addEventListener('keydown', (e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+          if (!els.hostModal.classList.contains('hidden')) {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              closeHostModal();
+            }
+            return;
+          }
+
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            handleInput('ENTER');
+          } else if (e.key === 'Backspace') {
+            e.preventDefault();
+            handleInput('BACKSPACE');
+          } else if (/^[a-zA-Z]$/.test(e.key)) {
+            handleInput(e.key.toUpperCase());
+          }
+        });
+
+        // Header buttons
+        els.btnToggleHostPeek.addEventListener('click', () => {
+          state.hostPeeking = !state.hostPeeking;
+          updateHostPeekLabel();
+        });
+
+        els.btnHint.addEventListener('click', revealHint);
+        els.btnDismissHint.addEventListener('click', () => {
+          els.hintBanner.classList.add('hidden');
+        });
+
+        els.btnHostModal.addEventListener('click', openHostModal);
+        els.btnOpenHostFromEnd.addEventListener('click', openHostModal);
+
+        els.btnNewWord.addEventListener('click', () => {
+          const nextEntry = pickRandomEntry(state.targetWord);
+          startNewRound(nextEntry.word, '', 'New random word ready!');
+        });
+
+        els.btnPlayAgain.addEventListener('click', () => {
+          const nextEntry = pickRandomEntry(state.targetWord);
+          startNewRound(nextEntry.word, '', 'New round started!');
+        });
+
+        // Modal controls
+        els.btnCloseModal.addEventListener('click', closeHostModal);
+        els.btnCancelModal.addEventListener('click', closeHostModal);
+
+        els.hostModal.addEventListener('click', (e) => {
+          if (e.target === els.hostModal) {
+            closeHostModal();
+          }
+        });
+
+        els.btnToggleMaskInput.addEventListener('click', () => {
+          state.maskCustomInput = !state.maskCustomInput;
+          els.customWordInput.type = state.maskCustomInput ? 'password' : 'text';
+          els.maskInputLabel.textContent = state.maskCustomInput ? 'Show Word' : 'Hide Word';
+        });
+
+        els.btnRandomizeInModal.addEventListener('click', () => {
+          const entry = pickRandomEntry(els.customWordInput.value.toUpperCase());
+          els.customWordInput.value = entry.word;
+          els.customHintInput.value = '';
+          els.modalError.classList.add('hidden');
+          updateShareUrlPreview();
+        });
+
+        els.customWordInput.addEventListener('input', () => {
+          const filtered = els.customWordInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, WORD_LENGTH);
+          els.customWordInput.value = filtered;
+          els.modalError.classList.add('hidden');
+          updateShareUrlPreview();
+        });
+
+        els.customHintInput.addEventListener('input', updateShareUrlPreview);
+
+        els.btnCopyShareUrl.addEventListener('click', () => {
+          updateShareUrlPreview();
+          copyToClipboard(els.shareUrlOutput.value);
+        });
+
+        els.btnApplyCustomWord.addEventListener('click', () => {
+          const validWord = normalizeWord(els.customWordInput.value);
+          if (!validWord) {
+            els.modalError.textContent = 'Please enter exactly 5 letters (A–Z).';
+            els.modalError.classList.remove('hidden');
+            els.customWordInput.focus();
+            return;
+          }
+          const hintVal = els.customHintInput.value.trim();
+          closeHostModal();
+          startNewRound(validWord, hintVal, 'Custom word set!');
+        });
+      }
+
+      /**
+       * Initializes board, keyboard, URL parameters, and initial round.
+       */
+      function init() {
+        buildBoard();
+        buildKeyboard();
+        bindEvents();
+
+        // Check URL query parameters (?word=... and optional ?hint=...)
+        let initialWord = '';
+        let initialHint = '';
+        try {
+          const params = new URLSearchParams(window.location.search);
+          const paramWord = normalizeWord(params.get('word') || '');
+          const paramHint = (params.get('hint') || '').trim().slice(0, 80);
+          if (paramWord) {
+            initialWord = paramWord;
+            initialHint = paramHint;
+          }
+        } catch (err) {
+          // Fallback to random word if URLSearchParams is unavailable
+        }
+
+        if (!initialWord) {
+          const starter = pickRandomEntry();
+          initialWord = starter.word;
+        }
+
+        startNewRound(initialWord, initialHint, '');
+      }
+
+      // Run initialization once DOM is ready
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
